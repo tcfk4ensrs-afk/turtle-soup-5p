@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>ウミガメのスープ 協力推理 | 3〜5人で情報を持ち寄る水平思考クイズ</title>
+  <meta name="description" content="3〜5人で断片ヒントを持ち寄り、制限時間内に真相を解き明かす協力型ウミガメのスープ（水平思考クイズ）Webアプリ。" />
+  <meta name="theme-color" content="#0b0f1a" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@600;800&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="bg-fog" aria-hidden="true"></div>
+
+  <div id="loading" class="loading">
+    <div class="spinner"></div>
+    <p>接続中…</p>
+  </div>
+
+  <main class="container">
+    <!-- 入室 -->
+    <section id="view-entry" class="view" hidden>
+      <header class="hero">
+        <div class="hero-icon">🐢</div>
+        <h1>ウミガメのスープ<span>協力推理</span></h1>
+        <p class="sub">断片を持ち寄り、真相へ。</p>
+      </header>
+
+      <div class="card">
+        <label class="label" for="input-name">プレイヤー名</label>
+        <input id="input-name" class="input" maxlength="12" placeholder="例：たなか" autocomplete="nickname" />
+      </div>
+
+      <div class="card">
+        <button id="btn-create" class="btn btn-primary btn-block">🕯️ 部屋を作る（ホスト）</button>
+      </div>
+
+      <form id="form-join" class="card">
+        <label class="label" for="input-room">部屋ID</label>
+        <div class="row">
+          <input id="input-room" class="input mono" maxlength="4" placeholder="AB12" autocapitalize="characters" />
+          <button id="btn-join" type="submit" class="btn btn-secondary">参加する</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ロビー -->
+    <section id="view-lobby" class="view" hidden>
+      <div class="card room-card">
+        <div>
+          <div class="label">部屋ID</div>
+          <div id="lobby-room-id" class="room-id mono">----</div>
+        </div>
+        <button id="btn-copy-url" class="btn btn-ghost">🔗 URLをコピー</button>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>参加者</h2>
+          <span id="lobby-count" class="pill">0 / 5</span>
+        </div>
+        <ul id="lobby-players" class="player-list"></ul>
+        <button id="btn-ready" class="btn btn-secondary btn-block">準備完了</button>
+      </div>
+
+      <div id="host-area" class="card host-card" hidden>
+        <div class="card-head">
+          <h2>ホスト設定</h2>
+          <span class="pill pill-gold">HOST</span>
+        </div>
+
+        <div class="label">プレイ人数</div>
+        <div id="player-count-group" class="segmented" role="radiogroup">
+          <label><input type="radio" name="playerCount" value="3" /><span>3人</span></label>
+          <label><input type="radio" name="playerCount" value="4" /><span>4人</span></label>
+          <label><input type="radio" name="playerCount" value="5" checked /><span>5人</span></label>
+        </div>
+
+        <div class="label">お題入力モード</div>
+        <div class="segmented" role="radiogroup">
+          <label><input type="radio" name="mode" value="url" checked /><span>URLから自動生成</span></label>
+          <label><input type="radio" name="mode" value="manual" /><span>手動入力</span></label>
+        </div>
+
+        <div id="mode-url">
+          <input id="input-url" class="input" type="url" placeholder="https://turtlequiz.com/problems/..." />
+        </div>
+        <div id="mode-manual" hidden>
+          <input id="input-m-title" class="input" placeholder="タイトル" />
+          <textarea id="input-m-question" class="input" rows="3" placeholder="問題文"></textarea>
+          <textarea id="input-m-answer" class="input" rows="3" placeholder="答え（真相）"></textarea>
+        </div>
+
+        <button id="btn-generate" class="btn btn-accent btn-block">✨ AIで5人分に分割生成</button>
+        <p id="gen-status" class="status"></p>
+
+        <div id="preview" class="preview" hidden></div>
+
+        <label class="label" for="input-duration">制限時間（分）</label>
+        <input id="input-duration" class="input" type="number" min="1" max="60" value="10" />
+
+        <button id="btn-start" class="btn btn-primary btn-block">▶ ゲーム開始</button>
+      </div>
+
+      <div id="guest-wait" class="card center muted">ホストがお題を準備しています…</div>
+      <button id="btn-leave" class="btn btn-ghost btn-block">退室する</button>
+    </section>
+
+    <!-- ゲーム -->
+    <section id="view-game" class="view" hidden>
+      <header class="game-header">
+        <div class="timer-wrap">
+          <span class="timer-label">残り時間</span>
+          <span id="timer" class="timer mono">10:00</span>
+        </div>
+        <div class="timer-bar"><div id="timer-bar-fill"></div></div>
+      </header>
+
+      <article class="card question-card">
+        <div class="label">問題</div>
+        <h2 id="game-title" class="q-title"></h2>
+        <p id="game-public" class="q-text"></p>
+      </article>
+
+      <article id="my-card" class="card secret-card">
+        <div class="card-head">
+          <h2>あなたの断片ヒント</h2>
+          <span id="my-role" class="pill">#1</span>
+        </div>
+        <div id="secret-body" class="secret-body">
+          <ol id="my-clues" class="clues"></ol>
+          <div id="extra-box" class="extra" hidden>
+            <div class="label">追加ヒント</div>
+            <p id="my-extra"></p>
+          </div>
+        </div>
+        <div id="secret-cover" class="secret-cover" hidden>👁️ タップして表示</div>
+        <div class="row">
+          <button id="btn-toggle-secret" class="btn btn-ghost">🙈 伏せる</button>
+          <button id="btn-extra" class="btn btn-accent">🔓 追加ヒントを開ける</button>
+        </div>
+      </article>
+      <div id="spectator" class="card center muted" hidden>観戦中です（担当カードがありません）</div>
+
+      <div class="card">
+        <h2>みんなの進捗</h2>
+        <ul id="progress-list" class="progress-list"></ul>
+      </div>
+
+      <div id="host-game" class="card host-card" hidden>
+        <div class="row">
+          <button id="btn-reveal" class="btn btn-primary">📜 解答を公開</button>
+          <button id="btn-back-lobby" class="btn btn-ghost">ロビーに戻る</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 解答 -->
+    <section id="view-reveal" class="view" hidden>
+      <article class="card answer-card">
+        <div class="label">真相</div>
+        <h2 id="reveal-title" class="q-title"></h2>
+        <p id="reveal-answer" class="q-text"></p>
+      </article>
+      <div class="card">
+        <h2>全員の断片ヒント</h2>
+        <div id="reveal-cards" class="reveal-grid"></div>
+      </div>
+      <button id="btn-next" class="btn btn-primary btn-block" hidden>次の問題へ（ロビーに戻る）</button>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
