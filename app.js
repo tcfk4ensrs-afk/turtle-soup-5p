@@ -33,7 +33,7 @@ function toast(msg) {
 }
 
 function show(view) {
-  ["view-entry", "view-lobby", "view-game", "view-reveal"].forEach((v) => ($(v).hidden = v !== view));
+  ["view-entry", "view-lobby", "view-game", "view-answering", "view-reveal"].forEach((v) => ($(v).hidden = v !== view));
   window.scrollTo(0, 0);
 }
 
@@ -101,6 +101,8 @@ async function enterRoom(name) {
     name, ready: existing?.ready ?? false,
     roleIndex: existing?.roleIndex ?? -1,
     extraHintOpened: existing?.extraHintOpened ?? false,
+    myAnswer: existing?.myAnswer ?? "",
+    answerSubmitted: existing?.answerSubmitted ?? false,
     connected: true, lastSeen: Date.now(),
     joinedAt: existing?.joinedAt ?? Date.now(),
   });
@@ -148,6 +150,7 @@ function render() {
   const st = S.meta.status;
   if (st === "lobby") renderLobby();
   else if (st === "playing") renderGame();
+  else if (st === "answering") renderAnswering();
   else if (st === "reveal") renderReveal();
 }
 
@@ -157,6 +160,7 @@ function sortedPlayers() {
 
 function renderLobby() {
   show("view-lobby");
+  $("input-my-answer").value = "";
   if (S.cardUnsub) { S.cardUnsub(); S.cardUnsub = null; S.myCard = null; }
   clearInterval(S.timerId);
   const n = playerCount();
@@ -279,12 +283,45 @@ function startTimer() {
   S.timerId = setInterval(tick, 1000);
 }
 
+function renderAnswering() {
+  show("view-answering");
+  clearInterval(S.timerId);
+  $("ans-title").textContent = S.question?.title || "";
+  $("ans-public").textContent = S.question?.publicText || "";
+
+  const me = S.players[S.uid] || {};
+  const submitted = !!me.answerSubmitted;
+  $("ans-status-badge").textContent = submitted ? "✔ 提出済み" : "未提出";
+  $("ans-status-badge").className = `pill ${submitted ? "pill-gold" : ""}`;
+  $("btn-submit-answer").textContent = submitted ? "✏️ 回答を更新する" : "📨 回答を提出する";
+
+  // 入力中でなく空欄のときだけ、提出済みの内容を復元
+  const ta = $("input-my-answer");
+  if (document.activeElement !== ta && !ta.value && me.myAnswer) ta.value = me.myAnswer;
+
+  $("ans-progress-list").innerHTML = sortedPlayers().map(([uid, p]) => `
+    <li>
+      <span class="dot ${p.connected ? "on" : ""}"></span>
+      <span class="pname">${esc(p.name)}${uid === S.uid ? "（あなた）" : ""}</span>
+      <span class="badge ${p.answerSubmitted ? "ready" : ""}">${p.answerSubmitted ? "✔ 提出済み" : "記入中…"}</span>
+    </li>`).join("");
+
+  $("host-answering").hidden = !isHost();
+}
+
 async function renderReveal() {
   show("view-reveal");
   clearInterval(S.timerId);
   $("reveal-title").textContent = S.question?.title || "";
   $("reveal-answer").textContent = S.question?.answer || "";
   $("btn-next").hidden = !isHost();
+
+  // みんなの回答
+  $("reveal-answers").innerHTML = sortedPlayers().map(([, p]) => `
+    <div class="reveal-item">
+      <h3>${esc(p.name)}</h3>
+      <p class="q-text">${p.myAnswer ? esc(p.myAnswer) : '<span class="muted">（未提出）</span>'}</p>
+    </div>`).join("");
 
   const n = playerCount();
   const byRole = {};
@@ -384,12 +421,18 @@ async function startGame() {
 }
 
 async function backToLobby() {
-  const updates = { "meta/status": "lobby", "meta/timerEndAt": 0 };
-  Object.keys(S.players).forEach((uid) => {
-    updates[`players/${uid}/ready`] = false;
-    updates[`players/${uid}/extraHintOpened`] = false;
-  });
-  await update(roomRef(), updates);
+  await update(roomRef("meta"), { status: "lobby", timerEndAt: 0 });
+  await Promise.all(
+    Object.keys(S.players).map((uid) =>
+      update(roomRef(`players/${uid}`), {
+        ready: false,
+        extraHintOpened: false,
+        myAnswer: "",
+        answerSubmitted: false,
+      }).catch((e) => console.error(e))
+    )
+  );
+  $("input-my-answer").value = "";
 }
 
 // ===== イベント =====
@@ -427,7 +470,22 @@ function bind() {
     await update(roomRef(`players/${S.uid}`), { extraHintOpened: true });
   };
 
-  $("btn-reveal").onclick = () => { if (confirm("解答を公開しますか？")) update(roomRef("meta"), { status: "reveal" }); };
+  // ゲーム → 回答フェーズ（ホスト）
+  $("btn-to-answering").onclick = () => {
+    if (confirm("回答フェーズに移りますか？")) update(roomRef("meta"), { status: "answering" });
+  };
+  // 回答フェーズ → 議論に戻る（ホスト）
+  $("btn-back-game").onclick = () => update(roomRef("meta"), { status: "playing" });
+  // 回答提出（各自）
+  $("btn-submit-answer").onclick = async () => {
+    const text = $("input-my-answer").value.trim();
+    if (!text) return toast("回答を入力してください");
+    try {
+      await update(roomRef(`players/${S.uid}`), { myAnswer: text, answerSubmitted: true });
+      toast("回答を提出しました！");
+    } catch (e) { console.error(e); toast("提出に失敗しました"); }
+  };
+  $("btn-reveal").onclick = () => { if (confirm("全員の回答と真相を公開しますか？")) update(roomRef("meta"), { status: "reveal" }); };
   $("btn-back-lobby").onclick = () => { if (confirm("ロビーに戻りますか？")) backToLobby(); };
   $("btn-next").onclick = backToLobby;
 

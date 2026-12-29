@@ -151,8 +151,39 @@
 
       <div id="host-game" class="card host-card" hidden>
         <div class="row">
-          <button id="btn-reveal" class="btn btn-primary">📜 解答を公開</button>
+          <button id="btn-to-answering" class="btn btn-primary">✍️ 回答フェーズへ</button>
           <button id="btn-back-lobby" class="btn btn-ghost">ロビーに戻る</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 回答フェーズ -->
+    <section id="view-answering" class="view" hidden>
+      <div class="card question-card">
+        <div class="label">問題</div>
+        <h2 id="ans-title" class="q-title"></h2>
+        <p id="ans-public" class="q-text"></p>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>あなたの推理・回答</h2>
+          <span id="ans-status-badge" class="pill">未提出</span>
+        </div>
+        <textarea id="input-my-answer" class="input" rows="4" placeholder="ここに真相の推理を書いてください…"></textarea>
+        <button id="btn-submit-answer" class="btn btn-primary btn-block">📨 回答を提出する</button>
+        <p class="status muted">※提出した内容は、ホストが公開するまで他の人には見えません。</p>
+      </div>
+
+      <div class="card">
+        <h2>提出状況</h2>
+        <ul id="ans-progress-list" class="progress-list"></ul>
+      </div>
+
+      <div id="host-answering" class="card host-card" hidden>
+        <div class="row">
+          <button id="btn-reveal" class="btn btn-primary">📜 全員の回答と真相を公開</button>
+          <button id="btn-back-game" class="btn btn-ghost">議論に戻る</button>
         </div>
       </div>
     </section>
@@ -164,6 +195,10 @@
         <h2 id="reveal-title" class="q-title"></h2>
         <p id="reveal-answer" class="q-text"></p>
       </article>
+      <div class="card">
+        <h2>みんなの回答</h2>
+        <div id="reveal-answers" class="reveal-grid"></div>
+      </div>
       <div class="card">
         <h2>全員の断片ヒント</h2>
         <div id="reveal-cards" class="reveal-grid"></div>
