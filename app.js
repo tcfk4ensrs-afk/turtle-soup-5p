@@ -344,7 +344,16 @@ async function generate() {
       const c = data.privateCards?.[i] || data.privateCards?.[String(i)] || {};
       privateCards[i] = { ownerUid: "", clues: c.clues || [], extraHint: c.extraHint || "" };
     }
-    await update(roomRef(), { question: data.question, privateCards });
+   // 修正前：
+    // await update(roomRef(), { question: data.question, privateCards });
+
+    // 修正後：個別のノードに分けて書き込む
+    await set(roomRef("question"), data.question);
+    await Promise.all(
+      Object.entries(privateCards).map(([roleIndex, card]) =>
+        set(roomRef(`privateCards/${roleIndex}`), card)
+      )
+    );
     st.textContent = "✅ 生成完了！プレビューを確認してゲームを開始できます";
   } catch (e) {
     console.error(e);
