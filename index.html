@@ -71,10 +71,11 @@
           <span class="pill pill-gold">HOST</span>
         </div>
 
-        <div class="label">ゲームモード</div>
+       <div class="label">ゲームモード</div>
         <div id="game-mode-group" class="segmented" role="radiogroup">
-          <label><input type="radio" name="gameMode" value="coop" checked /><span>🤝 協力モード<small>全員で真相へ</small></span></label>
-          <label><input type="radio" name="gameMode" value="lie" /><span>🎭 嘘モード<small>自分だけ真相へ</small></span></label>
+          <label><input type="radio" name="gameMode" value="coop" checked /><span>🤝 協力<small>全員で真相へ</small></span></label>
+          <label><input type="radio" name="gameMode" value="lie" /><span>🎭 嘘<small>自分だけ真相へ</small></span></label>
+          <label><input type="radio" name="gameMode" value="noise" /><span>🌀 ノイズ<small>1つだけウソ</small></span></label>
         </div>
 
         <div class="label">プレイ人数</div>
@@ -136,7 +137,12 @@
           <span id="my-role" class="pill">#1</span>
         </div>
         <div id="secret-body" class="secret-body">
+          <p id="noise-note" class="noise-note" hidden>※このうち1つは関係ない情報（ノイズ）です。どれかは分かりません。</p>
           <ol id="my-clues" class="clues"></ol>
+          <div id="ng-box" class="ng-box" hidden>
+            <div class="label">🚫 口に出してはいけない言葉（NGワード）</div>
+            <div id="my-ng-words" class="ng-words"></div>
+          </div>
           <div id="extra-box" class="extra" hidden>
             <div class="label">追加ヒント</div>
             <p id="my-extra"></p>
