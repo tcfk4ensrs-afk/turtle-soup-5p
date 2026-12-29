@@ -195,3 +195,34 @@ textarea.input { resize: vertical; }
   .container { padding-top: 32px; }
   .reveal-grid { grid-template-columns: 1fr 1fr; }
 }
+/* NGワード */
+.ng-box {
+  background: hsla(352, 75%, 62%, 0.1);
+  border: 1px solid hsla(352, 75%, 62%, 0.35);
+  border-radius: 12px; padding: 10px 12px; margin-bottom: 12px;
+}
+.ng-box .label { margin-top: 0; color: var(--danger); font-weight: 700; }
+.ng-words { display: flex; flex-wrap: wrap; gap: 6px; }
+.ng-badge {
+  font-size: 0.8rem; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+  background: hsla(352, 75%, 62%, 0.2); border: 1px solid hsla(352, 75%, 62%, 0.45);
+  color: hsl(352, 90%, 84%);
+}
+
+/* ノイズ混入モード */
+.noise-note {
+  font-size: 0.8rem; color: var(--gold); margin: 0 0 10px;
+  padding: 6px 10px; border-radius: 8px;
+  background: hsla(42, 85%, 62%, 0.12); border: 1px solid hsla(42, 85%, 62%, 0.3);
+}
+.reveal-item li.is-noise {
+  color: hsl(42, 90%, 76%);
+  background: hsla(42, 85%, 62%, 0.12);
+  border-radius: 6px; padding: 2px 6px; margin-left: -6px;
+}
+.noise-tag {
+  font-size: 0.7rem; font-weight: 700; margin-left: 6px;
+  padding: 1px 6px; border-radius: 999px;
+  background: hsla(42, 85%, 62%, 0.25); color: var(--gold);
+}
+.reveal-item .ng-ex { color: hsl(352, 80%, 78%); font-size: 0.8rem; }
