@@ -23,8 +23,10 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const roomRef = (p = "") => ref(db, `rooms/${S.roomId}${p ? "/" + p : ""}`);
 const isHost = () => S.meta?.hostUid === S.uid;
 const playerCount = () => (VALID_COUNTS.includes(Number(S.meta?.playerCount)) ? Number(S.meta.playerCount) : DEFAULT_COUNT);
-const gameMode = () => (S.meta?.gameMode === "lie" ? "lie" : "coop");
-const MODE_LABEL = { coop: "🤝 協力モード", lie: "🎭 嘘モード" };
+const VALID_MODES = ["coop", "lie", "noise"];
+const gameMode = () => (VALID_MODES.includes(S.meta?.gameMode) ? S.meta.gameMode : "coop");
+const MODE_LABEL = { coop: "🤝 協力モード", lie: "🎭 嘘モード", noise: "🌀 ノイズ混入モード" };
+const MODE_SHORT = { coop: "協力", lie: "嘘", noise: "ノイズ" };
 
 function toast(msg) {
   const t = $("toast");
@@ -194,7 +196,7 @@ function renderLobby() {
   }
   document.querySelectorAll('input[name="playerCount"]').forEach((r) => (r.checked = Number(r.value) === n));
   document.querySelectorAll('input[name="gameMode"]').forEach((r) => (r.checked = r.value === gameMode()));
-  $("btn-generate").textContent = `✨ AIで${n}人分に分割生成（${gameMode() === "lie" ? "嘘" : "協力"}）`;
+  $("btn-generate").textContent = `✨ AIで${n}人分に分割生成（${MODE_SHORT[gameMode()]}）`;
   if (document.activeElement !== $("input-duration")) {
     $("input-duration").value = Math.round((S.meta.durationSec || 600) / 60);
   }
@@ -255,11 +257,18 @@ function renderGame() {
 function renderMyCard() {
   const c = S.myCard;
   const me = S.players[S.uid] || {};
+  $("noise-note").hidden = gameMode() !== "noise";
   $("my-clues").innerHTML = (c?.clues || ["読み込み中…"]).map((x) => `<li>${esc(x)}</li>`).join("");
+
+  const ngs = Array.isArray(c?.ngWords) ? c.ngWords : [];
+  $("ng-box").hidden = !ngs.length;
+  $("my-ng-words").innerHTML = ngs.map((w) => `<span class="ng-badge">${esc(w)}</span>`).join("");
+
   $("extra-box").hidden = !me.extraHintOpened;
   $("my-extra").textContent = c?.extraHint || "";
   $("btn-extra").disabled = !!me.extraHintOpened;
   $("btn-extra").textContent = me.extraHintOpened ? "✔ 追加ヒント開封済み" : "🔓 追加ヒントを開ける";
+
   const tips = Array.isArray(c?.bluffTips) ? c.bluffTips : [];
   $("bluff-box").hidden = !(gameMode() === "lie" && tips.length);
   $("my-bluffs").innerHTML = tips.map((t) => `<li>${esc(t)}</li>`).join("");
@@ -344,16 +353,28 @@ async function renderReveal() {
     results.forEach(([i, v]) => { if (v) cards[i] = v; });
   }
   const keys = Object.keys(cards).map(Number).filter((k) => k < n).sort((a, b) => a - b);
-  $("reveal-cards").innerHTML = keys.length ? keys.map((k) => `
+ $("reveal-cards").innerHTML = keys.length ? keys.map((k) => {
+    const card = cards[k] || {};
+    const noiseIdx = Number.isInteger(card.noiseIndex) ? card.noiseIndex : -1;
+    const cluesHtml = (card.clues || []).map((c, idx) =>
+      idx === noiseIdx
+        ? `<li class="is-noise">${esc(c)}<span class="noise-tag">🌀 ノイズ</span></li>`
+        : `<li>${esc(c)}</li>`
+    ).join("");
+    const ngHtml = Array.isArray(card.ngWords) && card.ngWords.length
+      ? `<div class="ex ng-ex">🚫 NGワード：${card.ngWords.map(esc).join(" ／ ")}</div>` : "";
+    const bluffHtml = Array.isArray(card.bluffTips) && card.bluffTips.length
+      ? `<div class="ex bluff-ex">🎭 推奨されていた嘘：${card.bluffTips.map(esc).join(" ／ ")}</div>` : "";
+    return `
     <div class="reveal-item">
       <h3>#${k + 1} ${esc(byRole[k] || "（担当なし）")}</h3>
-      <ol>${(cards[k].clues || []).map((c) => `<li>${esc(c)}</li>`).join("")}</ol>
-      <div class="ex">追加ヒント：${esc(cards[k].extraHint || "")}</div>
-      ${Array.isArray(cards[k].bluffTips) && cards[k].bluffTips.length
-        ? `<div class="ex bluff-ex">🎭 推奨されていた嘘：${cards[k].bluffTips.map(esc).join(" ／ ")}</div>` : ""}
-    </div>`).join("")
+      <ol>${cluesHtml}</ol>
+      <div class="ex">追加ヒント：${esc(card.extraHint || "")}</div>
+      ${ngHtml}
+      ${bluffHtml}
+    </div>`;
+  }).join("")
     : '<p class="muted">ヒントを読み込めませんでした（セキュリティルールをご確認ください）</p>';
-}
 
 // ===== ホスト操作 =====
 async function setPlayerCount(n) {
@@ -363,7 +384,7 @@ async function setPlayerCount(n) {
 }
 
 async function setGameMode(mode) {
-  if (!isHost() || !["coop", "lie"].includes(mode)) return;
+  if (!isHost() || !VALID_MODES.includes(mode)) return;
   await update(roomRef("meta"), { gameMode: mode });
   if (S.question) toast(`${MODE_LABEL[mode]}に変更しました。お題を再生成してください`);
 }
@@ -391,11 +412,20 @@ async function generate() {
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
 
-    const privateCards = {};
+   const privateCards = {};
     for (let i = 0; i < n; i++) {
       const c = data.privateCards?.[i] || data.privateCards?.[String(i)] || {};
       const bluffTips = gameMode() === "lie" && Array.isArray(c.bluffTips) ? c.bluffTips : [];
-      privateCards[i] = { ownerUid: "", clues: c.clues || [], extraHint: c.extraHint || "", bluffTips };
+      const ngWords = Array.isArray(c.ngWords) ? c.ngWords : [];
+      const noiseIndex = gameMode() === "noise" && Number.isInteger(c.noiseIndex) ? c.noiseIndex : -1;
+      privateCards[i] = {
+        ownerUid: "",
+        clues: c.clues || [],
+        extraHint: c.extraHint || "",
+        bluffTips,
+        ngWords,
+        noiseIndex,
+      };
     }
    // 修正前：
     // await update(roomRef(), { question: data.question, privateCards });
