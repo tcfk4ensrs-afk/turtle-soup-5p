@@ -375,6 +375,7 @@ async function renderReveal() {
     </div>`;
   }).join("")
     : '<p class="muted">ヒントを読み込めませんでした（セキュリティルールをご確認ください）</p>';
+} // ← この「}」が抜けています！
 
 // ===== ホスト操作 =====
 async function setPlayerCount(n) {
