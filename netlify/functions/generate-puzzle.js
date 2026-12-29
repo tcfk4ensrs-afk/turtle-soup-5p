@@ -6,7 +6,7 @@ const CORS = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Content-Type": "application/json; charset=utf-8",
 };
-const MODEL = "gemini-2.5-flash";
+const MODEL = "gemini-2.0-flash";
 
 const res = (statusCode, body) => ({ statusCode, headers: CORS, body: JSON.stringify(body) });
 
