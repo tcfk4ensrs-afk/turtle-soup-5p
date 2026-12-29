@@ -20,11 +20,24 @@ async function extractText(url) {
   return { title, text: body.replace(/\s+/g, " ").trim().slice(0, 3000) };
 }
 
-function buildPrompt(n, source) {
+function buildPrompt(n, source, gameMode = "coop") {
+  const isLie = gameMode === "lie";
   const keys = Array.from({ length: n }, (_, i) => `"${i}"`).join(", ");
   const example = Array.from({ length: n }, (_, i) =>
-    `    "${i}": { "clues": ["...", "..."], "extraHint": "..." }`).join(",\n");
-  return `あなたは「ウミガメのスープ（水平思考クイズ）」の協力型ゲーム設計者です。
+    isLie
+      ? `    "${i}": { "clues": ["...", "..."], "extraHint": "...", "bluffTips": ["..."] }`
+      : `    "${i}": { "clues": ["...", "..."], "extraHint": "..." }`).join(",\n");
+  const lieSection = isLie ? `
+# 【嘘モード（対戦・ブラフ）】追加ルール
+このゲームは「自分だけが真相にたどり着く」ことを目指す対戦モードです。各プレイヤーは自分の情報を話すとき、わざと嘘をまぜても構いません。
+- clues（本当の情報２件）と extraHint は、上のルールどおり「やさしい日本語でぼかした、単体では答えが分からない断片」にすること。
+- 各カードに bluffTips（1〜2件）を追加すること。
+  - 内容：「あなたの clues のうち、どの部分をどう言い換えて嘘をつくと、他の人の推理をミスリードしつつ、自分だけは正しいピースを集められるか」という具体的なアドバイス。
+  - 例：「『あとから見たときなくなっていた』の部分を、『最初からそこに置かれていなかった』と言って、ものが消えた事実を隠そう」
+  - 中学生でもすぐ使える、やさしい話し言葉の口調で書くこと。
+  - bluffTips にも真相の答えそのものを直接書かないこと。
+` : "";
+  return `あなたは「ウミガメのスープ（水平思考クイズ）」の${isLie ? "対戦・ブラフ型" : "協力型"}ゲーム設計者です。
 以下の素材をもとに、${n}人のプレイヤーが情報を持ち寄って真相を解くためのデータを作成してください。
 
 # 最重要方針：「やさしい日本語」で「ぼかす」
@@ -63,7 +76,7 @@ function buildPrompt(n, source) {
    - privateCards はキー ${keys} の${n}人分だけを作ること。
    - 同じ情報を複数の人に重複させないこと。
    - すべて自然な日本語で書くこと。
-
+${lieSection}
 # 出力形式（このJSONのみを出力）
 {
   "question": { "title": "...", "publicText": "...", "answer": "..." },
@@ -85,7 +98,10 @@ function normalize(data, n) {
     const c = data.privateCards[String(i)] || data.privateCards[i] || {};
     const clues = Array.isArray(c.clues) ? c.clues.map(String).slice(0, 2) : [];
     while (clues.length < 2) clues.push("（ヒントなし）");
-    cards[String(i)] = { clues, extraHint: String(c.extraHint || "（追加ヒントなし）") };
+    const bluffTips = Array.isArray(c.bluffTips)
+      ? c.bluffTips.filter((t) => t != null && String(t).trim()).map(String).slice(0, 2)
+      : (typeof c.bluffTips === "string" && c.bluffTips.trim() ? [c.bluffTips.trim()] : []);
+    cards[String(i)] = { clues, extraHint: String(c.extraHint || "（追加ヒントなし）"), bluffTips };
   }
   return {
     question: {
@@ -105,8 +121,9 @@ export const handler = async (event) => {
   if (!apiKey) return res(500, { error: "GEMINI_API_KEY が設定されていません" });
 
   try {
-    const { url, manualTitle, manualQuestion, manualAnswer, playerCount } = JSON.parse(event.body || "{}");
+    const { url, manualTitle, manualQuestion, manualAnswer, playerCount, gameMode: rawMode } = JSON.parse(event.body || "{}");
     const n = [3, 4, 5].includes(Number(playerCount)) ? Number(playerCount) : 5;
+    const gameMode = rawMode === "lie" ? "lie" : "coop";
 
     let source = "";
     if (manualQuestion || manualAnswer) {
@@ -125,7 +142,7 @@ export const handler = async (event) => {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
         body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: buildPrompt(n, source) }] }],
+          contents: [{ role: "user", parts: [{ text: buildPrompt(n, source, gameMode) }] }],
           generationConfig: { responseMimeType: "application/json", temperature: 0.8 },
         }),
       }
@@ -135,7 +152,9 @@ export const handler = async (event) => {
     const gJson = await gRes.json();
     const text = gJson?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("") || "";
     const cleaned = text.replace(/^```(?:json)?\s*|\s*```$/g, "");
-    return res(200, normalize(JSON.parse(cleaned), n));
+    const result = normalize(JSON.parse(cleaned), n);
+    if (gameMode === "coop") Object.values(result.privateCards).forEach((c) => (c.bluffTips = []));
+    return res(200, { ...result, gameMode });
   } catch (e) {
     return res(500, { error: e.message || "サーバーエラー" });
   }

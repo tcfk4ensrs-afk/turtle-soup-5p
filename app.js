@@ -23,6 +23,8 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const roomRef = (p = "") => ref(db, `rooms/${S.roomId}${p ? "/" + p : ""}`);
 const isHost = () => S.meta?.hostUid === S.uid;
 const playerCount = () => (VALID_COUNTS.includes(Number(S.meta?.playerCount)) ? Number(S.meta.playerCount) : DEFAULT_COUNT);
+const gameMode = () => (S.meta?.gameMode === "lie" ? "lie" : "coop");
+const MODE_LABEL = { coop: "🤝 協力モード", lie: "🎭 嘘モード" };
 
 function toast(msg) {
   const t = $("toast");
@@ -69,7 +71,7 @@ async function createRoom() {
   S.roomId = id;
   await set(roomRef("meta"), {
     status: "lobby", hostUid: S.uid, createdAt: Date.now(),
-    durationSec: 600, timerEndAt: 0, playerCount: DEFAULT_COUNT,
+    durationSec: 600, timerEndAt: 0, playerCount: DEFAULT_COUNT, gameMode: "coop",
   });
   await enterRoom(name);
 }
@@ -184,13 +186,15 @@ function renderLobby() {
   $("host-area").hidden = !host;
   $("guest-wait").hidden = host;
   if (!host) {
+    const ml = MODE_LABEL[gameMode()];
     $("guest-wait").textContent = S.question
-      ? `お題「${S.question.title}」準備済み／${n}人プレイ。開始を待っています…`
-      : `${n}人プレイ。ホストがお題を準備しています…`;
+      ? `お題「${S.question.title}」準備済み／${ml}・${n}人プレイ。開始を待っています…`
+      : `${ml}・${n}人プレイ。ホストがお題を準備しています…`;
     return;
   }
   document.querySelectorAll('input[name="playerCount"]').forEach((r) => (r.checked = Number(r.value) === n));
-  $("btn-generate").textContent = `✨ AIで${n}人分に分割生成`;
+  document.querySelectorAll('input[name="gameMode"]').forEach((r) => (r.checked = r.value === gameMode()));
+  $("btn-generate").textContent = `✨ AIで${n}人分に分割生成（${gameMode() === "lie" ? "嘘" : "協力"}）`;
   if (document.activeElement !== $("input-duration")) {
     $("input-duration").value = Math.round((S.meta.durationSec || 600) / 60);
   }
@@ -256,6 +260,9 @@ function renderMyCard() {
   $("my-extra").textContent = c?.extraHint || "";
   $("btn-extra").disabled = !!me.extraHintOpened;
   $("btn-extra").textContent = me.extraHintOpened ? "✔ 追加ヒント開封済み" : "🔓 追加ヒントを開ける";
+  const tips = Array.isArray(c?.bluffTips) ? c.bluffTips : [];
+  $("bluff-box").hidden = !(gameMode() === "lie" && tips.length);
+  $("my-bluffs").innerHTML = tips.map((t) => `<li>${esc(t)}</li>`).join("");
   applySecret();
 }
 
@@ -342,6 +349,8 @@ async function renderReveal() {
       <h3>#${k + 1} ${esc(byRole[k] || "（担当なし）")}</h3>
       <ol>${(cards[k].clues || []).map((c) => `<li>${esc(c)}</li>`).join("")}</ol>
       <div class="ex">追加ヒント：${esc(cards[k].extraHint || "")}</div>
+      ${Array.isArray(cards[k].bluffTips) && cards[k].bluffTips.length
+        ? `<div class="ex bluff-ex">🎭 推奨されていた嘘：${cards[k].bluffTips.map(esc).join(" ／ ")}</div>` : ""}
     </div>`).join("")
     : '<p class="muted">ヒントを読み込めませんでした（セキュリティルールをご確認ください）</p>';
 }
@@ -353,10 +362,16 @@ async function setPlayerCount(n) {
   if (S.question) toast(`${n}人に変更しました。お題を再生成してください`);
 }
 
+async function setGameMode(mode) {
+  if (!isHost() || !["coop", "lie"].includes(mode)) return;
+  await update(roomRef("meta"), { gameMode: mode });
+  if (S.question) toast(`${MODE_LABEL[mode]}に変更しました。お題を再生成してください`);
+}
+
 async function generate() {
   const n = playerCount();
   const mode = document.querySelector('input[name="mode"]:checked').value;
-  const body = { playerCount: n };
+  const body = { playerCount: n, gameMode: gameMode() };
   if (mode === "url") {
     body.url = $("input-url").value.trim();
     if (!body.url) return toast("URLを入力してください");
@@ -379,7 +394,8 @@ async function generate() {
     const privateCards = {};
     for (let i = 0; i < n; i++) {
       const c = data.privateCards?.[i] || data.privateCards?.[String(i)] || {};
-      privateCards[i] = { ownerUid: "", clues: c.clues || [], extraHint: c.extraHint || "" };
+      const bluffTips = gameMode() === "lie" && Array.isArray(c.bluffTips) ? c.bluffTips : [];
+      privateCards[i] = { ownerUid: "", clues: c.clues || [], extraHint: c.extraHint || "", bluffTips };
     }
    // 修正前：
     // await update(roomRef(), { question: data.question, privateCards });
@@ -405,19 +421,22 @@ async function startGame() {
   const n = playerCount();
   const mins = Math.max(1, Math.min(60, Number($("input-duration").value) || 10));
   const durationSec = mins * 60;
-  const updates = {};
-  sortedPlayers().forEach(([uid], i) => {
-    const role = i < n ? i : -1;
-    updates[`players/${uid}/roleIndex`] = role;
-    updates[`players/${uid}/extraHintOpened`] = false;
-    if (role >= 0) updates[`privateCards/${role}/ownerUid`] = uid;
-  });
-  for (let i = sortedPlayers().length; i < n; i++) updates[`privateCards/${i}/ownerUid`] = "";
-  updates["meta/durationSec"] = durationSec;
-  updates["meta/timerEndAt"] = Date.now() + durationSec * 1000;
-  updates["meta/status"] = "playing";
-  try { await update(roomRef(), updates); }
-  catch (e) { console.error(e); toast("開始に失敗しました"); }
+  const list = sortedPlayers();
+  try {
+    // 個別ノードへ書き込み（部屋全体への update はしない）
+    await Promise.all(list.map(([uid], i) => {
+      const role = i < n ? i : -1;
+      const jobs = [update(roomRef(`players/${uid}`), { roleIndex: role, extraHintOpened: false })];
+      if (role >= 0) jobs.push(set(roomRef(`privateCards/${role}/ownerUid`), uid));
+      return Promise.all(jobs);
+    }));
+    for (let i = list.length; i < n; i++) await set(roomRef(`privateCards/${i}/ownerUid`), "");
+    await update(roomRef("meta"), {
+      durationSec,
+      timerEndAt: Date.now() + durationSec * 1000,
+      status: "playing",
+    });
+  } catch (e) { console.error(e); toast("開始に失敗しました"); }
 }
 
 async function backToLobby() {
@@ -450,6 +469,8 @@ function bind() {
 
   document.querySelectorAll('input[name="playerCount"]').forEach((r) =>
     r.addEventListener("change", () => setPlayerCount(Number(r.value))));
+  document.querySelectorAll('input[name="gameMode"]').forEach((r) =>
+    r.addEventListener("change", () => setGameMode(r.value)));
   document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", () => {
     const manual = r.value === "manual" && r.checked;
     $("mode-url").hidden = manual; $("mode-manual").hidden = !manual;

@@ -71,6 +71,12 @@
           <span class="pill pill-gold">HOST</span>
         </div>
 
+        <div class="label">ゲームモード</div>
+        <div id="game-mode-group" class="segmented" role="radiogroup">
+          <label><input type="radio" name="gameMode" value="coop" checked /><span>🤝 協力モード<small>全員で真相へ</small></span></label>
+          <label><input type="radio" name="gameMode" value="lie" /><span>🎭 嘘モード<small>自分だけ真相へ</small></span></label>
+        </div>
+
         <div class="label">プレイ人数</div>
         <div id="player-count-group" class="segmented" role="radiogroup">
           <label><input type="radio" name="playerCount" value="3" /><span>3人</span></label>
@@ -134,6 +140,10 @@
           <div id="extra-box" class="extra" hidden>
             <div class="label">追加ヒント</div>
             <p id="my-extra"></p>
+          </div>
+          <div id="bluff-box" class="bluff" hidden>
+            <div class="bluff-head">🎭 おすすめの嘘（ブラフ）<span>他の人には見せないで！</span></div>
+            <ul id="my-bluffs"></ul>
           </div>
         </div>
         <div id="secret-cover" class="secret-cover" hidden>👁️ タップして表示</div>
